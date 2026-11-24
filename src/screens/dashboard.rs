@@ -546,7 +546,7 @@ fn render_dashboard_panel(
                 theme,
                 focus(PanelId::Weather),
             );
-            crate::widgets::weather::render(f, inner, theme);
+            crate::widgets::weather::render(f, inner, theme, app.config.ui.temp_unit());
         }
         "memory" | "mem" => {
             // The RAM/SWAP rows carry the numbers; the title stays clean.

@@ -11,6 +11,7 @@ fps = 30                # render rate (animations)
 theme = "dark"
 startup_mode = "dashboard"
 clock_24h = true
+temperature_unit = "celsius"  # celsius | fahrenheit (weather only)
 visualizer = "bars"     # bars | mirror | wave | peaks
 gauge_style = "arc"     # arc | bars | vertical
 graph_style = "block"   # block | braille
@@ -30,6 +31,8 @@ media = true
 matrix = true
 video = true
 ```
+
+`temperature_unit` changes only how weather temperatures are shown (current, feels like, high and low). Weather is still fetched in Celsius, its colours keep the same thresholds, and CPU and GPU temperatures stay in °C.
 
 ## Dashboard Layout
 
