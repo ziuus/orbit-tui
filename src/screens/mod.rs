@@ -328,7 +328,7 @@ pub fn render_panel(f: &mut Frame, area: Rect, app: &mut crate::app::App, id: cr
         P::Calendar => calendar::render(f, inner, theme, app.panel_states.calendar_month_offset),
         P::Matrix => matrix::render(f, inner, theme),
         P::Video => video::render(f, inner, theme, app.frame),
-        P::Weather => crate::widgets::weather::render(f, inner, theme),
+        P::Weather => crate::widgets::weather::render(f, inner, theme, app.config.ui.temp_unit()),
         P::UpNext => crate::widgets::upnext::render(f, inner, theme),
         P::Timer => crate::widgets::pomodoro::render(f, inner, theme, &app.config.ui, true),
         P::Agenda => crate::widgets::agenda::render(
