@@ -358,6 +358,36 @@ pub struct UiConfig {
     /// Ambient scenes excluded from automatic rotation.
     #[serde(default)]
     pub ambient_exclude: Vec<String>,
+    /// Unit for weather temperatures: celsius | fahrenheit.
+    #[serde(default = "default_temperature_unit")]
+    pub temperature_unit: String,
+}
+
+/// Unit weather temperatures are drawn in. Readings stay in Celsius
+/// everywhere else; this only changes the numbers on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TempUnit {
+    #[default]
+    Celsius,
+    Fahrenheit,
+}
+
+impl TempUnit {
+    /// A Celsius reading in this unit.
+    pub fn from_celsius(self, c: f32) -> f32 {
+        match self {
+            TempUnit::Celsius => c,
+            TempUnit::Fahrenheit => c * 9.0 / 5.0 + 32.0,
+        }
+    }
+
+    /// "°C" or "°F".
+    pub fn suffix(self) -> &'static str {
+        match self {
+            TempUnit::Celsius => "°C",
+            TempUnit::Fahrenheit => "°F",
+        }
+    }
 }
 
 /// Presets offered in the settings menu, in cycle order.
@@ -432,6 +462,15 @@ impl UiConfig {
         self.clock_24h
     }
 
+    /// Weather temperature unit. Anything but "fahrenheit" (or "f") is Celsius,
+    /// so a typo keeps today's behaviour.
+    pub fn temp_unit(&self) -> TempUnit {
+        match self.temperature_unit.trim().to_lowercase().as_str() {
+            "fahrenheit" | "f" => TempUnit::Fahrenheit,
+            _ => TempUnit::Celsius,
+        }
+    }
+
     /// Canonical time format string ("12h" or "24h").
     pub fn time_format_str(&self) -> &'static str {
         if self.is_24h() {
@@ -482,6 +521,10 @@ fn default_graph_style() -> String {
     "braille".to_string()
 }
 
+fn default_temperature_unit() -> String {
+    "celsius".to_string()
+}
+
 fn default_meter_style() -> String {
     "braille".to_string()
 }
@@ -526,6 +569,7 @@ impl Default for UiConfig {
             quiet_hours: String::new(),
             high_contrast: false,
             ambient_exclude: Vec::new(),
+            temperature_unit: default_temperature_unit(),
             mouse: true,
             notify: true,
             focus_bell: true,
@@ -1222,5 +1266,52 @@ theme = "dark"
         let cfg4: Config = toml::from_str(toml_legacy_24h).unwrap();
         assert!(cfg4.ui.is_24h());
         assert_eq!(cfg4.ui.time_format_str(), "24h");
+    }
+
+    #[test]
+    fn temperature_unit_defaults_to_celsius() {
+        // A config that never mentions the key keeps today's behaviour.
+        let cfg: Config = toml::from_str("[ui]\ntheme = \"dark\"\n").unwrap();
+        assert_eq!(cfg.ui.temperature_unit, "celsius");
+        assert_eq!(cfg.ui.temp_unit(), TempUnit::Celsius);
+        assert_eq!(Config::default().ui.temp_unit(), TempUnit::Celsius);
+    }
+
+    #[test]
+    fn temperature_unit_parses_fahrenheit_and_falls_back() {
+        let unit = |v: &str| {
+            let toml = format!("[ui]\ntemperature_unit = \"{}\"\n", v);
+            toml::from_str::<Config>(&toml).unwrap().ui.temp_unit()
+        };
+        assert_eq!(unit("fahrenheit"), TempUnit::Fahrenheit);
+        assert_eq!(unit(" Fahrenheit "), TempUnit::Fahrenheit);
+        assert_eq!(unit("F"), TempUnit::Fahrenheit);
+        assert_eq!(unit("celsius"), TempUnit::Celsius);
+        assert_eq!(unit("kelvin"), TempUnit::Celsius);
+        assert_eq!(unit(""), TempUnit::Celsius);
+    }
+
+    #[test]
+    fn temperature_unit_survives_a_save() {
+        // `save()` rewrites `[ui]` from `toml::Value::try_from(&self.ui)`.
+        let mut cfg = Config::default();
+        cfg.ui.temperature_unit = "fahrenheit".to_string();
+        let mut doc = toml::map::Map::new();
+        doc.insert("ui".into(), toml::Value::try_from(&cfg.ui).unwrap());
+        let text = toml::to_string(&toml::Value::Table(doc)).unwrap();
+        let back: Config = toml::from_str(&text).unwrap();
+        assert_eq!(back.ui.temp_unit(), TempUnit::Fahrenheit);
+    }
+
+    #[test]
+    fn celsius_to_fahrenheit_conversion() {
+        let f = TempUnit::Fahrenheit;
+        assert_eq!(f.from_celsius(0.0), 32.0);
+        assert_eq!(f.from_celsius(100.0), 212.0);
+        assert_eq!(f.from_celsius(-40.0), -40.0);
+        assert!((f.from_celsius(21.5) - 70.7).abs() < 1e-4);
+        assert_eq!(TempUnit::Celsius.from_celsius(21.5), 21.5);
+        assert_eq!(f.suffix(), "°F");
+        assert_eq!(TempUnit::Celsius.suffix(), "°C");
     }
 }

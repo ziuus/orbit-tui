@@ -4,6 +4,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 use ratatui::Frame;
 
+use crate::config::TempUnit;
 use crate::monitors::weather::{self, WeatherSnapshot};
 use crate::theme::Theme;
 
@@ -92,6 +93,13 @@ fn art(code: u8, is_day: bool) -> [&'static str; 5] {
     }
 }
 
+/// A Celsius reading as a whole number in `unit`, e.g. "21°" or "70°".
+fn deg(c: f32, unit: TempUnit) -> String {
+    format!("{:.0}°", unit.from_celsius(c))
+}
+
+/// Colour bands are Celsius whatever unit is shown, so 30 °C is the same
+/// colour as 86 °F.
 fn temp_color(theme: &Theme, c: f32) -> Color {
     if c >= 33.0 {
         theme.red
@@ -104,12 +112,17 @@ fn temp_color(theme: &Theme, c: f32) -> Color {
     }
 }
 
-fn detail_lines(s: &WeatherSnapshot, theme: &Theme, width: usize) -> Vec<Line<'static>> {
+fn detail_lines(
+    s: &WeatherSnapshot,
+    theme: &Theme,
+    width: usize,
+    unit: TempUnit,
+) -> Vec<Line<'static>> {
     let dim = Style::default().fg(theme.dim);
     let text = Style::default().fg(theme.text);
     let head = Line::from(vec![
         Span::styled(
-            format!("{:.0}°", s.temp_c),
+            deg(s.temp_c, unit),
             Style::default()
                 .fg(temp_color(theme, s.temp_c))
                 .add_modifier(Modifier::BOLD),
@@ -118,7 +131,7 @@ fn detail_lines(s: &WeatherSnapshot, theme: &Theme, width: usize) -> Vec<Line<'s
     ]);
     let mut feel = vec![
         Span::styled("feels ", dim),
-        Span::styled(format!("{:.0}°", s.feels_c), text),
+        Span::styled(deg(s.feels_c, unit), text),
     ];
     if width >= 24 {
         feel.push(Span::styled("  hum ", dim));
@@ -133,12 +146,12 @@ fn detail_lines(s: &WeatherSnapshot, theme: &Theme, width: usize) -> Vec<Line<'s
     if let (Some(hi), Some(lo)) = (s.max_c, s.min_c) {
         range.push(Span::styled("↑", dim));
         range.push(Span::styled(
-            format!("{:.0}° ", hi),
+            format!("{} ", deg(hi, unit)),
             Style::default().fg(temp_color(theme, hi)),
         ));
         range.push(Span::styled("↓", dim));
         range.push(Span::styled(
-            format!("{:.0}°", lo),
+            deg(lo, unit),
             Style::default().fg(temp_color(theme, lo)),
         ));
     }
@@ -202,7 +215,7 @@ fn forecast_lines(s: &WeatherSnapshot, theme: &Theme, width: usize) -> Vec<Line<
     ]
 }
 
-pub fn render(f: &mut Frame, area: Rect, theme: &Theme) {
+pub fn render(f: &mut Frame, area: Rect, theme: &Theme, unit: TempUnit) {
     if area.height == 0 || area.width < 12 {
         return;
     }
@@ -227,14 +240,14 @@ pub fn render(f: &mut Frame, area: Rect, theme: &Theme) {
         let line = Line::from(vec![
             Span::styled(format!("{} ", g), Style::default().fg(theme.accent)),
             Span::styled(
-                format!("{:.0}°", s.temp_c),
+                deg(s.temp_c, unit),
                 Style::default().fg(temp_color(theme, s.temp_c)),
             ),
             Span::styled(
                 format!(
-                    "  {} · feels {:.0}°",
+                    "  {} · feels {}",
                     weather::describe(s.condition_code),
-                    s.feels_c
+                    deg(s.feels_c, unit)
                 ),
                 Style::default().fg(theme.dim),
             ),
@@ -247,7 +260,7 @@ pub fn render(f: &mut Frame, area: Rect, theme: &Theme) {
     let show_art = area.height >= 5 && w >= 38;
     let art_w: u16 = if show_art { 11 } else { 0 };
     let text_w = w.saturating_sub(art_w as usize);
-    let mut details = detail_lines(&s, theme, text_w);
+    let mut details = detail_lines(&s, theme, text_w, unit);
     if !show_art {
         // Lead the headline with the glyph when there's no art.
         details[0].spans.insert(
@@ -303,5 +316,60 @@ pub fn render(f: &mut Frame, area: Rect, theme: &Theme) {
             Paragraph::new(forecast),
             Rect::new(area.x, fy, area.width, 2.min(area.y + area.height - fy)),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn snap() -> WeatherSnapshot {
+        WeatherSnapshot {
+            ready: true,
+            temp_c: 21.0,
+            feels_c: 30.0,
+            max_c: Some(34.0),
+            min_c: Some(-5.0),
+            ..Default::default()
+        }
+    }
+
+    fn text(lines: &[Line]) -> Vec<String> {
+        lines
+            .iter()
+            .map(|l| l.spans.iter().map(|s| s.content.as_ref()).collect())
+            .collect()
+    }
+
+    #[test]
+    fn deg_converts_only_for_fahrenheit() {
+        assert_eq!(deg(21.0, TempUnit::Celsius), "21°");
+        assert_eq!(deg(21.0, TempUnit::Fahrenheit), "70°");
+        assert_eq!(deg(-40.0, TempUnit::Fahrenheit), "-40°");
+    }
+
+    #[test]
+    fn detail_lines_are_unchanged_in_celsius() {
+        let theme = Theme::from_name("dark");
+        let t = text(&detail_lines(&snap(), &theme, 20, TempUnit::Celsius));
+        assert!(t[0].starts_with("21°"));
+        assert_eq!(t[1], "feels 30°");
+        assert_eq!(t[2], "↑34° ↓-5°");
+    }
+
+    #[test]
+    fn detail_lines_show_fahrenheit_with_celsius_colours() {
+        let theme = Theme::from_name("dark");
+        let c = detail_lines(&snap(), &theme, 20, TempUnit::Celsius);
+        let f = detail_lines(&snap(), &theme, 20, TempUnit::Fahrenheit);
+        let t = text(&f);
+        assert!(t[0].starts_with("70°"));
+        assert_eq!(t[1], "feels 86°");
+        assert_eq!(t[2], "↑93° ↓23°");
+        // Same colour bands either way: thresholds stay in Celsius.
+        for (lc, lf) in c.iter().zip(&f) {
+            let cols = |l: &Line| l.spans.iter().map(|s| s.style.fg).collect::<Vec<_>>();
+            assert_eq!(cols(lc), cols(lf));
+        }
     }
 }

@@ -22,6 +22,7 @@ The `[ui]` table controls the global look and resource usage.
 theme = "tokyonight"          # Other options: catppuccin, gruvbox, dracula, nord, default
 performance_mode = "Normal"   # Options: VeryLight, Light, Normal, High, VeryHigh
 clock_24h = true              # true for 24-hour, false for 12-hour AM/PM
+temperature_unit = "celsius"  # Weather temperatures: celsius or fahrenheit
 transparent = true            # Allows terminal background to show through
 motion_enabled = true         # Enables aesthetic UI animations
 ```

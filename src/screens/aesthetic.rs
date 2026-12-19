@@ -11,6 +11,7 @@ use ratatui::widgets::{Block, BorderType, Borders, Clear, Paragraph};
 use ratatui::Frame;
 
 use crate::app::App;
+use crate::config::TempUnit;
 use crate::screens::too_small;
 use crate::theme::Theme;
 use crate::widgets::{clock, matrix, media, music_viz, pinned_media, upnext, video, weather};
@@ -282,7 +283,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &mut App) {
             .areas(right);
 
             // Render native components
-            crate::widgets::weather::render(f, weather_area, theme);
+            crate::widgets::weather::render(f, weather_area, theme, app.config.ui.temp_unit());
             big_clock(f, clock_area, app, theme);
             if app.config.widgets.music_viz {
                 crate::widgets::music_viz::render(f, viz_area, theme, app.frame);
@@ -368,7 +369,7 @@ fn big_clock(f: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
 }
 
 /// Centered single line of weather under the clock.
-fn weather_line(f: &mut Frame, area: Rect, theme: &Theme) {
+fn weather_line(f: &mut Frame, area: Rect, theme: &Theme, unit: TempUnit) {
     if !crate::monitors::weather::snapshot().ready || area.height == 0 {
         return;
     }
@@ -377,6 +378,7 @@ fn weather_line(f: &mut Frame, area: Rect, theme: &Theme) {
         f,
         Rect::new(area.x + (area.width - w) / 2, area.y, w, 1),
         theme,
+        unit,
     );
 }
 
@@ -406,7 +408,7 @@ fn horizon(f: &mut Frame, area: Rect, app: &mut App, theme: &Theme, t: u64) {
         app,
         theme,
     );
-    weather_line(f, wx, theme);
+    weather_line(f, wx, theme, app.config.ui.temp_unit());
     if app.config.widgets.music_viz {
         music_viz::render(f, viz, theme, app.frame);
     }
@@ -506,7 +508,7 @@ fn orbit(f: &mut Frame, area: Rect, app: &mut App, theme: &Theme) {
     ])
     .areas(right);
     big_clock(f, clk, app, theme);
-    weather_line(f, wx, theme);
+    weather_line(f, wx, theme, app.config.ui.temp_unit());
     if media::current_player().is_some() {
         media::render(f, track, app);
     }
@@ -728,9 +730,14 @@ fn gallery(f: &mut Frame, area: Rect, app: &mut App, theme: &Theme, _t: u64) {
     let wx_snap = crate::monitors::weather::snapshot();
     if wx_snap.ready && wx_area.height > 0 {
         let cond = crate::monitors::weather::describe(wx_snap.condition_code);
+        let unit = app.config.ui.temp_unit();
         let wx_text = format!(
-            "☀ {:.0}°C  {} · feels {:.0}°C",
-            wx_snap.temp_c, cond, wx_snap.feels_c
+            "☀ {:.0}{}  {} · feels {:.0}{}",
+            unit.from_celsius(wx_snap.temp_c),
+            unit.suffix(),
+            cond,
+            unit.from_celsius(wx_snap.feels_c),
+            unit.suffix()
         );
         f.render_widget(
             Paragraph::new(Span::styled(wx_text, Style::default().fg(theme.dim)))
@@ -921,8 +928,14 @@ fn caption(f: &mut Frame, area: Rect, app: &App, theme: &Theme, t: u64) {
     if wx.ready {
         let cond = crate::monitors::weather::describe(wx.condition_code);
         spans.push(Span::styled("· ", Style::default().fg(theme.dim)));
+        let unit = app.config.ui.temp_unit();
         spans.push(Span::styled(
-            format!("{:.0}°C {} ", wx.temp_c, cond),
+            format!(
+                "{:.0}{} {} ",
+                unit.from_celsius(wx.temp_c),
+                unit.suffix(),
+                cond
+            ),
             Style::default().fg(theme.yellow),
         ));
     }
