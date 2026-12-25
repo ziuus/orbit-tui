@@ -13,9 +13,7 @@ use orbit_tui::custom::layer::{
     VisualLayerConfig,
 };
 use orbit_tui::theme::Theme;
-use orbit_tui::widgets::scenes::{
-    render_ascii_layer, render_scene_by_name, render_visual_layer,
-};
+use orbit_tui::widgets::scenes::{render_ascii_layer, render_scene_by_name, render_visual_layer};
 
 #[test]
 fn integration_community_layer_dashboard_application() {
@@ -118,9 +116,17 @@ fn integration_community_layer_cycling_and_toast() {
         app.cycle_layout(true);
         assert_eq!(app.config.dashboard.preset, expected);
         if expected == "cloud" {
-            assert!(app.toast.as_ref().map(|(s, _)| s.contains("Cloud Operations")).unwrap_or(false));
+            assert!(app
+                .toast
+                .as_ref()
+                .map(|(s, _)| s.contains("Cloud Operations"))
+                .unwrap_or(false));
         } else {
-            assert!(app.toast.as_ref().map(|(s, _)| s.contains(expected)).unwrap_or(false));
+            assert!(app
+                .toast
+                .as_ref()
+                .map(|(s, _)| s.contains(expected))
+                .unwrap_or(false));
         }
     }
 
@@ -168,7 +174,9 @@ fn integration_community_layer_render_no_panic() {
 
     // Test rendering on various terminal dimensions without panic
     for (width, height) in [(120, 40), (80, 24), (85, 27), (140, 50)] {
-        terminal.resize(Rect::new(0, 0, width, height)).expect("resize");
+        terminal
+            .resize(Rect::new(0, 0, width, height))
+            .expect("resize");
         terminal
             .draw(|f| {
                 let area = f.area();
@@ -180,7 +188,8 @@ fn integration_community_layer_render_no_panic() {
 
 #[test]
 fn integration_corrupt_layer_resilience() {
-    let temp_dir = std::env::temp_dir().join(format!("orbit_corrupt_test_{}", uuid::Uuid::new_v4()));
+    let temp_dir =
+        std::env::temp_dir().join(format!("orbit_corrupt_test_{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&temp_dir).expect("create temp dir");
 
     // 1. Valid layer
@@ -267,7 +276,16 @@ fn integration_visual_ascii_and_procedural_scene_rendering() {
     assert_eq!(buf[(2, 0)].symbol(), "Y");
 
     // Procedural scenes and patterns render into buffer cleanly
-    for scene_name in ["synthwave", "aurora", "lava", "cyberpunk", "blackhole", "grid", "stars", "waves"] {
+    for scene_name in [
+        "synthwave",
+        "aurora",
+        "lava",
+        "cyberpunk",
+        "blackhole",
+        "grid",
+        "stars",
+        "waves",
+    ] {
         render_scene_by_name(scene_name, &mut buf, area, &theme, true, false);
     }
 

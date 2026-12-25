@@ -1,5 +1,5 @@
-use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 
 use crate::custom::config::CustomWidgetConfig;
 use crate::custom::layer::CommunityLayer;
@@ -53,12 +53,14 @@ pub struct DashboardConfig {
 }
 
 impl DashboardConfig {
-    pub const BUILTIN_PRESETS: [&'static str; 4] =
-        ["overview", "cockpit", "monitoring", "minimal"];
+    pub const BUILTIN_PRESETS: [&'static str; 4] = ["overview", "cockpit", "monitoring", "minimal"];
 
     /// Return all available presets: built-in presets first, followed by custom community layers in deterministic order.
     pub fn available_presets(&self) -> Vec<String> {
-        let mut list: Vec<String> = Self::BUILTIN_PRESETS.iter().map(|s| s.to_string()).collect();
+        let mut list: Vec<String> = Self::BUILTIN_PRESETS
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         for (key, layer) in &self.layers {
             if layer.enabled && !list.contains(key) {
                 list.push(key.clone());
@@ -1111,12 +1113,18 @@ mod tests {
         let mut cfg: Config = toml::from_str(toml_str).unwrap();
         assert!(cfg.dashboard.layers.contains_key("devops"));
         let expected_layout = cfg.dashboard.layers["devops"].layout.clone();
-        assert_eq!(cfg.dashboard.layers["devops"].name.as_deref(), Some("DevOps Suite"));
+        assert_eq!(
+            cfg.dashboard.layers["devops"].name.as_deref(),
+            Some("DevOps Suite")
+        );
         assert_eq!(expected_layout.len(), 2);
         assert_eq!(cfg.dashboard.layers["devops"].ratios, Some(vec![50, 50]));
 
         let presets = cfg.dashboard.available_presets();
-        assert_eq!(presets, vec!["overview", "cockpit", "monitoring", "minimal", "devops"]);
+        assert_eq!(
+            presets,
+            vec!["overview", "cockpit", "monitoring", "minimal", "devops"]
+        );
 
         cfg.dashboard.apply_preset("devops");
         assert_eq!(cfg.dashboard.layout, expected_layout);
@@ -1145,7 +1153,10 @@ mod tests {
         assert_eq!(cfg.dashboard.layers.len(), 2);
         assert!(cfg.dashboard.layers.contains_key("zen"));
         assert!(cfg.dashboard.layers.contains_key("hacker"));
-        assert_eq!(cfg.dashboard.layers["zen"].name.as_deref(), Some("Zen Focus"));
+        assert_eq!(
+            cfg.dashboard.layers["zen"].name.as_deref(),
+            Some("Zen Focus")
+        );
     }
 
     #[test]

@@ -322,10 +322,8 @@ pub fn serialize_inline_layers<S>(
 where
     S: Serializer,
 {
-    let inline: BTreeMap<&String, &CommunityLayer> = layers
-        .iter()
-        .filter(|(_, l)| !l.is_external)
-        .collect();
+    let inline: BTreeMap<&String, &CommunityLayer> =
+        layers.iter().filter(|(_, l)| !l.is_external).collect();
     inline.serialize(serializer)
 }
 
@@ -602,7 +600,8 @@ mod tests {
 
     #[test]
     fn test_discover_layers_in_dirs_skips_corrupt_files() {
-        let temp_dir = std::env::temp_dir().join(format!("orbit_test_layers_{}", uuid::Uuid::new_v4()));
+        let temp_dir =
+            std::env::temp_dir().join(format!("orbit_test_layers_{}", uuid::Uuid::new_v4()));
         fs::create_dir_all(&temp_dir).expect("create temp dir");
 
         let valid_path = temp_dir.join("valid.toml");

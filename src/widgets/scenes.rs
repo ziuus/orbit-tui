@@ -497,7 +497,8 @@ pub fn render_waves_layer(buf: &mut Buffer, area: Rect, theme: &Theme, motion: b
     for cx in 0..area.width {
         let x = area.x + cx;
         let offset = ((cx as f32 * 0.15 + t * 2.0).sin() * 1.5).round() as i32;
-        let y = (mid_y as i32 + offset).clamp(area.y as i32, (area.bottom().saturating_sub(1)) as i32) as u16;
+        let y = (mid_y as i32 + offset)
+            .clamp(area.y as i32, (area.bottom().saturating_sub(1)) as i32) as u16;
         if let Some(cell) = buf.cell_mut((x, y)) {
             cell.set_char('~').set_style(style);
         }
