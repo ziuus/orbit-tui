@@ -15,6 +15,7 @@
   "files": [
     "bin/orbit.js",
     "install.js",
+    "release-assets.json",
     "README.md",
     "LICENSE"
   ],

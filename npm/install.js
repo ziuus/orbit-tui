@@ -1,24 +1,22 @@
-// Downloads the prebuilt orbit binary for this platform from the matching
-// GitHub release. The supported target combinations must match
-// .github/workflows/release.yml: Linux x64, macOS x64/arm64, Windows x64.
+// Downloads the exact prebuilt Orbit artifact pinned in this npm package.
+// Supported combinations match .github/workflows/release.yml.
 const fs = require('fs');
-const os = require('os');
 const path = require('path');
 const https = require('https');
+const crypto = require('crypto');
 const { execFileSync } = require('child_process');
 
 const { version } = require('./package.json');
+const pinned = require('./release-assets.json');
 const TARGET_MAP = {
-  'linux': { 'x64': 'x86_64-unknown-linux-gnu' },
-  'darwin': {
-    'x64': 'x86_64-apple-darwin',
-    'arm64': 'aarch64-apple-darwin'
-  },
-  'win32': { 'x64': 'x86_64-pc-windows-msvc' }
+  linux: { x64: 'x86_64-unknown-linux-gnu' },
+  darwin: { x64: 'x86_64-apple-darwin', arm64: 'aarch64-apple-darwin' },
+  win32: { x64: 'x86_64-pc-windows-msvc' },
 };
-
 const TARGET = TARGET_MAP[process.platform]?.[process.arch];
 const FROM_SOURCE = 'cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit';
+const MAX_ARCHIVE = 64 * 1024 * 1024;
+const MAX_BINARY = 96 * 1024 * 1024;
 
 if (!TARGET) {
   console.error(`orbit: no prebuilt binary for ${process.platform}-${process.arch}.`);
@@ -30,81 +28,126 @@ const isWin = process.platform === 'win32';
 const ASSET = `orbit-${TARGET}.tar.gz`;
 const URL = `https://github.com/ziuus/orbit-tui/releases/download/v${version}/${ASSET}`;
 
-// GitHub redirects release downloads to a CDN host, so follow Location.
-function download(url, hops = 0, retries = 3) {
+function permittedDownloadUrl(url) {
+  const target = new URLClass(url);
+  return target.protocol === 'https:' && !target.username && !target.password &&
+    (!target.port || target.port === '443') &&
+    ['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(target.hostname);
+}
+const URLClass = require('node:url').URL;
+
+function download(url, expected, hops = 0) {
   return new Promise((resolve, reject) => {
-    if (hops > 5) return reject(new Error('too many redirects'));
-    const req = https
-      .get(url, { headers: { 'user-agent': `@ziuus/orbit-tui/${version}` } }, (res) => {
-        const { statusCode, headers } = res;
-        if (statusCode >= 300 && statusCode < 400 && headers.location) {
-          res.resume();
-          return download(headers.location, hops + 1, retries).then(resolve, reject);
+    if (hops > 5 || !permittedDownloadUrl(url)) return reject(new Error('Unexpected release download redirect'));
+    const MAX_TIME = 60_000;
+    let timer;
+    let settled = false;
+    const succeed = value => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(value);
+    };
+    const fail = err => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      reject(err);
+    };
+    const req = https.get(url, { headers: { 'user-agent': `@ziuus/orbit/${version}` } }, (res) => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        // Adopt the next bounded request without reading a redirect body.
+        succeed(download(res.headers.location, expected, hops + 1));
+        res.destroy();
+        return;
+      }
+      if (res.statusCode !== 200) {
+        fail(new Error(`HTTP ${res.statusCode} for release artifact`));
+        res.destroy();
+        return;
+      }
+      const length = res.headers['content-length'];
+      if (length !== undefined && (!/^\d+$/.test(String(length)) || Number(length) !== expected.size)) {
+        fail(new Error('Release archive size header mismatch'));
+        res.destroy();
+        return;
+      }
+      const chunks = [];
+      let received = 0;
+      res.on('data', (chunk) => {
+        if (settled) return;
+        received += chunk.length;
+        if (received > expected.size) {
+          fail(new Error('Release archive exceeds pinned size'));
+          res.destroy();
+          return;
         }
-        if (statusCode !== 200) {
-          res.resume();
-          return reject(new Error(`HTTP ${statusCode} for ${url}`));
-        }
-        const total = parseInt(headers['content-length'] || '0', 10);
-        let downloaded = 0;
-        const chunks = [];
-        res.on('data', (c) => {
-          chunks.push(c);
-          downloaded += c.length;
-          if (total > 0 && process.stderr.isTTY) {
-            const pct = Math.round((downloaded / total) * 100);
-            const mb = (downloaded / (1024 * 1024)).toFixed(1);
-            const totMb = (total / (1024 * 1024)).toFixed(1);
-            process.stderr.write(`\rorbit: downloading... ${pct}% (${mb}/${totMb} MB)`);
-          }
-        });
-        res.on('end', () => {
-          if (process.stderr.isTTY) process.stderr.write('\n');
-          resolve(Buffer.concat(chunks));
-        });
-        res.on('error', (err) => {
-          if (retries > 0) {
-            process.stderr.write(`\norbit: download error (${err.message}), retrying...\n`);
-            resolve(download(url, hops, retries - 1));
-          } else {
-            reject(err);
-          }
-        });
-      })
-      .on('error', (err) => {
-        if (retries > 0) {
-          process.stderr.write(`\norbit: download error (${err.message}), retrying...\n`);
-          resolve(download(url, hops, retries - 1));
-        } else {
-          reject(err);
-        }
+        chunks.push(chunk);
       });
+      res.on('end', () => {
+        if (received !== expected.size) return fail(new Error('Release archive size mismatch'));
+        succeed(Buffer.concat(chunks, received));
+      });
+      res.on('aborted', () => fail(new Error('Release download aborted')));
+      res.on('error', fail);
+    });
+    timer = setTimeout(() => {
+      const err = new Error('Release download timed out');
+      fail(err);
+      req.destroy(err);
+    }, MAX_TIME);
+    req.on('error', fail);
   });
 }
 
 (async () => {
+  const expected = pinned.assets?.[ASSET];
+  if (pinned.version !== version || !expected ||
+      !Number.isSafeInteger(expected.size) || expected.size <= 0 || expected.size > MAX_ARCHIVE ||
+      typeof expected.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expected.sha256))
+    throw new Error('Missing pinned release digest for this package version/target');
+
   const binDir = path.join(__dirname, 'bin');
   const dest = path.join(binDir, isWin ? 'orbit-bin.exe' : 'orbit-bin');
-  const tgz = path.join(os.tmpdir(), `orbit-${version}-${process.pid}.tar.gz`);
-
   fs.mkdirSync(binDir, { recursive: true });
-  process.stderr.write(`orbit: fetching ${ASSET}\n`);
-  fs.writeFileSync(tgz, await download(URL));
+  console.error(`orbit: fetching ${ASSET}`);
+  const bytes = await download(URL, expected);
+  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+  if (hash !== expected.sha256) throw new Error('Release archive SHA-256 mismatch');
 
+  // All archive operations follow SHA-256 and size verification. Never extract
+  // archive paths into binDir: list exactly one regular member, stream only its
+  // bytes, and create the staged regular file ourselves.
+  const stage = fs.mkdtempSync(path.join(binDir, '.orbit-stage-'));
   try {
+    const archive = path.join(stage, 'release.tar.gz');
     const binName = isWin ? 'orbit.exe' : 'orbit';
-    execFileSync('tar', ['-xzf', tgz, '-C', binDir, binName]);
-    fs.renameSync(path.join(binDir, binName), dest);
-    fs.chmodSync(dest, 0o755);
+    const candidate = path.join(stage, binName);
+    fs.writeFileSync(archive, bytes, { flag: 'wx', mode: 0o600 });
+    const list = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8', timeout: 30_000, maxBuffer: 65_536 });
+    const verbose = execFileSync('tar', ['-tvzf', archive], { encoding: 'utf8', timeout: 30_000, maxBuffer: 65_536 });
+    // Exact single archive member, no paths, directories, symlinks or hardlinks.
+    if (list.replace(/\r\n/g, '\n') !== binName + '\n' ||
+        !verbose.startsWith('-') || verbose.trimEnd().split(/\r?\n/).length !== 1)
+      throw new Error('Unexpected release archive layout (expected one regular binary)');
+    const binary = execFileSync('tar', ['-xOzf', archive, binName],
+      { timeout: 30_000, maxBuffer: MAX_BINARY });
+    if (!binary.length || binary.length > MAX_BINARY) throw new Error('Invalid release binary size');
+    fs.writeFileSync(candidate, binary, { flag: 'wx', mode: 0o755 });
+    fs.chmodSync(candidate, 0o755);
+    const actual = execFileSync(candidate, ['--version'], {
+      encoding: 'utf8', timeout: 10_000, maxBuffer: 4096,
+    }).trim();
+    if (actual !== `orbit ${version}`) throw new Error('Release binary version mismatch');
+    // Same-directory staged rename only after verification; a failed rename
+    // does not remove the previous install. Native replacement tested by CI gate.
+    fs.renameSync(candidate, dest);
   } finally {
-    fs.rmSync(tgz, { force: true });
+    fs.rmSync(stage, { recursive: true, force: true });
   }
-
-  // Fail the install rather than leave a bin shim pointing at nothing.
-  execFileSync(dest, ['--version'], { stdio: 'ignore' });
-  process.stderr.write('orbit: installed — run `orbit`\n');
+  console.error('orbit: installed — run `orbit`');
 })().catch((err) => {
   console.error(`orbit: install failed — ${err.message}`);
   console.error(`orbit: build from source instead:  ${FROM_SOURCE}`);
-  process.exit(1);
+  process.exitCode = 1;
 });
