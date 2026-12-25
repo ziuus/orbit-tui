@@ -31,11 +31,7 @@ I'll walk you through the live dashboard instead of reading you a stale screensh
 | Install counts | pending — see note below |
 | Active installs (unique machines, 24h/7d) | pending — see note below |
 
-**On the two pending rows, honestly:** Orbit runs anonymous telemetry keyed on a hashed
-machine ID, counting unique machines rather than sessions. The numbers exist and I can
-show you the live dashboard on a call. They are not in this document because I would
-rather show you the real thing than have you trust a figure I typed from memory. If a
-published number matters to your process, that is the first thing we set up.
+**On the two pending rows:** Older builds automatically generated a persistent UUID and sent it with launch metadata. This source revision disables that reporting by default and requires explicit opt-in before generating a new identifier. The client sends the random identifier, app version and OS; server-side hashing, retention and historical counts have not been independently verified. We do not claim a verified active-install total. Any future published adoption numbers should disclose the source, period and consent coverage.
 
 ---
 

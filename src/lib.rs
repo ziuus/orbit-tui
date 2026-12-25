@@ -6,6 +6,7 @@ pub mod extension;
 pub mod logger;
 pub mod protocol;
 pub mod screens;
+pub mod telemetry;
 pub mod theme;
 pub mod ui_renderer;
 
