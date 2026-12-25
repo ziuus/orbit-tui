@@ -1,7 +1,6 @@
 // Downloads the prebuilt orbit binary for this platform from the matching
-// GitHub release. ponytail: linux-x64 only — orbit reads /proc and /sys and
-// links libdbus, so there is nothing to ship for other platforms. Add targets
-// here and in .github/workflows/release.yml when someone asks for them.
+// GitHub release. The supported target combinations must match
+// .github/workflows/release.yml: Linux x64, macOS x64/arm64, Windows x64.
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -19,7 +18,7 @@ const TARGET_MAP = {
 };
 
 const TARGET = TARGET_MAP[process.platform]?.[process.arch];
-const FROM_SOURCE = 'cargo install --git https://github.com/ziuus/orbit-tui';
+const FROM_SOURCE = 'cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit';
 
 if (!TARGET) {
   console.error(`orbit: no prebuilt binary for ${process.platform}-${process.arch}.`);

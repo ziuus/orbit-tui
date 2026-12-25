@@ -41,7 +41,7 @@ It uses zero web tech, runs on roughly **0.5% of a core at idle**, and bypasses 
 
 ## 🚀 Quick Start
 
-Install Orbit via NPM (Recommended for prebuilt binaries) or Cargo.
+Install the official Orbit build using its scoped npm package, Arch package, Homebrew tap, or GitHub release. For a source build, use this repository directly.
 
 ```bash
 # Instant zero-install launch via NPX
@@ -52,18 +52,19 @@ yay -S orbit-tui-bin
 # or
 paru -S orbit-tui-bin
 
-# Via Cargo Binstall (Instant prebuilt binary)
-cargo binstall orbit-tui
-
-# Via Homebrew (macOS & Linux)
+# Via Homebrew (macOS x64/arm64 and Linux x64)
 brew install ziuus/tap/orbit
 
 # Via NPM (Global install)
 npm install -g @ziuus/orbit
 
-# Via Cargo (Compile from source)
-cargo install orbit-tui
+# Via Cargo (compile this repository from source, not the crates.io registry)
+cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit
 ```
+
+Prebuilt binaries are available for Linux x64, macOS x64/arm64, and Windows x64. You can also download the matching archive directly from [GitHub Releases](https://github.com/ziuus/orbit-tui/releases/latest). Other platforms may require a source build; support is not guaranteed.
+
+> **Package identity:** The unscoped `orbit-tui` crate on crates.io belongs to a different project. Orbit’s official npm package is `@ziuus/orbit`; use the Git repository above for Cargo builds. Do not use registry-only Cargo installation or Binstall for this crate name.
 
 > **Note:** If you are migrating from our previous iteration, simply rename your configuration folder: `mv ~/.config/vanta ~/.config/orbit`
 
