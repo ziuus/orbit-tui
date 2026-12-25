@@ -465,11 +465,13 @@ fn update_self() {
         Ok(s) => {
             eprintln!("npm update exited with status {}. To update manually:", s);
             println!("  npm:   npm install -g @ziuus/orbit");
-            println!("  cargo: cargo install --git https://github.com/ziuus/orbit");
+            println!("  cargo: cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit");
         }
         Err(_) => {
             println!("npm command not found. To update manually:");
-            println!("  cargo install --git https://github.com/ziuus/orbit");
+            println!(
+                "  cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit"
+            );
         }
     }
 }

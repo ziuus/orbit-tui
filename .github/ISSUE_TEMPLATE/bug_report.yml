@@ -4,7 +4,7 @@ labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: Thanks for reporting a bug! Please ensure you test with the latest release (`npm update -g @ziuus/orbit` or `cargo install --git https://github.com/ziuus/orbit-tui`).
+      value: Thanks for reporting a bug! Please test with the latest official release (`npm update -g @ziuus/orbit` or an archive from https://github.com/ziuus/orbit-tui/releases/latest). If building the Git repository, report the exact commit.
   - type: input
     id: version
     attributes:

@@ -62,8 +62,8 @@ If you are developing a built-in monitor or widget for Orbit itself:
 
 1. **Clone the repo:**
    ```bash
-   git clone https://github.com/ziuus/orbit.git
-   cd orbit
+   git clone https://github.com/ziuus/orbit-tui.git
+   cd orbit-tui
    ```
 2. **Add your widget:**
    Create `src/widgets/my_widget.rs` and expose `render(f: &mut Frame, area: Rect, theme: &Theme)`.

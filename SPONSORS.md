@@ -27,7 +27,7 @@ I'll walk you through the live dashboard instead of reading you a stale screensh
 | First commit | 2026-05-29 (rebranded Vanta → Orbit in `v0.11.0`) |
 | Human contributors | 2 |
 | Published community extensions | 27, all in the public registry |
-| Package | `@ziuus/orbit` (npm), `cargo install --git` |
+| Package | `@ziuus/orbit` (npm), source from `https://github.com/ziuus/orbit-tui.git` |
 | Install counts | pending — see note below |
 | Active installs (unique machines, 24h/7d) | pending — see note below |
 
