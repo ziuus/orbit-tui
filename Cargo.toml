@@ -24,6 +24,7 @@ crossterm = "0.28"
 sysinfo = "0.33"
 serde = { version = "1", features = ["derive"] }
 toml = "0.8"
+toml_edit = "0.22.27"
 chrono = "0.4"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
 ureq = { version = "3.4.1", features = ["json"] }

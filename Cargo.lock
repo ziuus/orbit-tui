@@ -2604,6 +2604,7 @@ dependencies = [
  "sysinfo",
  "tokio",
  "toml 0.8.23",
+ "toml_edit 0.22.27",
  "trash",
  "unicode-width 0.2.0",
  "ureq",

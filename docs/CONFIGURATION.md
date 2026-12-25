@@ -34,6 +34,10 @@ video = true
 
 `temperature_unit` changes only how weather temperatures are shown (current, feels like, high and low). Weather is still fetched in Celsius, its colours keep the same thresholds, and CPU and GPU temperatures stay in °C.
 
+## Optional launch reporting
+
+This source revision leaves remote launch reporting off by default. To opt in explicitly, add `[telemetry]` with `enabled = true` to your configuration. Set `enabled = false` to stop future launch reporting and remove its local identifier on the next application startup. Older automatically generated identifiers are not reused. This setting does not turn off the separate network behavior of weather, RSS or extensions. See [Privacy: optional launch reporting](../README.md#privacy-optional-launch-reporting) for the fields sent, destination and limits.
+
 ## Dashboard Layout
 
 You can completely customize the layout of the main Dashboard (Page 1) by defining a `[dashboard]` block in your `config.toml`. 

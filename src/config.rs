@@ -7,7 +7,11 @@ use crate::custom::layer::CommunityLayer;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
+    /// Legacy identifier created by older versions without explicit consent.
+    /// Never use it for outgoing telemetry; it is removed on migration.
+    #[serde(skip_serializing)]
     pub machine_id: Option<String>,
+    pub telemetry: crate::telemetry::TelemetryConfig,
     pub ui: UiConfig,
     pub widgets: WidgetConfig,
     pub dashboard: DashboardConfig,
@@ -631,12 +635,26 @@ impl Default for WidgetConfig {
 impl Config {
     pub fn load() -> Self {
         clean_orphaned_extensions();
-        let content = std::fs::read_to_string(config_path()).unwrap_or_default();
-        let mut cfg: Config = toml::from_str(&content).unwrap_or_default();
-        cfg.ui.refresh_rate = cfg.ui.refresh_rate.clamp(0.1, 10.0);
-        cfg.ui.fps = cfg.ui.fps.clamp(5, 120);
+        let mut cfg = Self::load_from_path(std::path::Path::new(&config_path()));
         cfg.dashboard.discover_external_layers();
         cfg.dashboard.migrate();
+        cfg
+    }
+
+    // Shared entry point for startup and isolated unit fixtures. No user path
+    // lookup or extension discovery/cleanup occurs here.
+    fn load_from_path(path: &std::path::Path) -> Self {
+        let content = match std::fs::read_to_string(path) {
+            Ok(content) => content,
+            Err(_) => return Self::default(),
+        };
+        let mut cfg: Config = match toml::from_str(&content) {
+            Ok(cfg) => cfg,
+            // Preserve malformed or invalid existing config; never infer consent.
+            Err(_) => return Self::default(),
+        };
+        cfg.ui.refresh_rate = cfg.ui.refresh_rate.clamp(0.1, 10.0);
+        cfg.ui.fps = cfg.ui.fps.clamp(5, 120);
 
         if let Some(ref tf) = cfg.ui.time_format {
             let s = tf.trim().to_lowercase();
@@ -653,61 +671,151 @@ impl Config {
             });
         }
 
-        // Ensure persistent machine ID exists for anonymous telemetry
-        if cfg.machine_id.is_none() {
-            cfg.machine_id = Some(uuid::Uuid::new_v4().to_string());
-            cfg.save();
+        // Only the consent table and legacy identifier are touched by this
+        // migration. Do not run an ordinary settings save on a user's startup.
+        if crate::telemetry::normalize(&mut cfg) {
+            let edited = crate::telemetry::edit_config_text(&cfg, &content);
+            if edited
+                .as_deref()
+                .is_none_or(|text| !write_config_atomically(path, Some(&content), text))
+            {
+                // If consent/ID cannot be persisted safely, skip this launch report.
+                cfg.telemetry.enabled = false;
+                cfg.telemetry.installation_id = None;
+            }
         }
-
         cfg
     }
 
-    /// Persist only the runtime-mutable fields (`[ui]` and `[widgets]`).
-    ///
-    /// The `[[custom_widgets]]` array is entirely user-authored. Rewriting the
-    /// whole file with `toml::to_string(self)` would serialise it as a flat
-    /// inline array and destroy the user's hand-written table entries on every
-    /// theme change or page switch. Instead we:
-    ///   1. Parse the existing file into a `toml::Value` document tree.
-    ///   2. Overwrite only the `[ui]` and `[widgets]` tables in that tree.
-    ///   3. Write the mutated tree back — `[[custom_widgets]]` and any comments
-    ///      survive untouched.
+    /// Persist runtime settings only. The on-disk telemetry table is never
+    /// overwritten by stale in-memory state; consent is an explicit user edit.
+    /// Invalid/unreadable existing files are retained unchanged.
     pub fn save(&self) {
-        let path = config_path();
-        if let Some(parent) = std::path::Path::new(&path).parent() {
-            let _ = std::fs::create_dir_all(parent);
-        }
-
-        // Serialise only the mutable sections.
-        let Ok(ui_val) = toml::Value::try_from(&self.ui) else {
-            return;
-        };
-        let Ok(widgets_val) = toml::Value::try_from(&self.widgets) else {
-            return;
-        };
-        let Ok(dashboard_val) = toml::Value::try_from(&self.dashboard) else {
-            return;
-        };
-
-        // Load the existing document so we can do a surgical update.
-        let existing = std::fs::read_to_string(&path).unwrap_or_default();
-        let mut doc: toml::Value =
-            toml::from_str(&existing).unwrap_or(toml::Value::Table(toml::map::Map::new()));
-
-        if let toml::Value::Table(ref mut map) = doc {
-            if let Some(ref mid) = self.machine_id {
-                map.insert("machine_id".to_string(), toml::Value::String(mid.clone()));
-            }
-            map.insert("ui".to_string(), ui_val);
-            map.insert("widgets".to_string(), widgets_val);
-            map.insert("dashboard".to_string(), dashboard_val);
-            // Deliberately do NOT touch "custom_widgets".
-        }
-
-        if let Ok(out) = toml::to_string(&doc) {
-            let _ = std::fs::write(&path, out);
-        }
+        self.save_to_path(std::path::Path::new(&config_path()));
     }
+
+    fn save_to_path(&self, path: &std::path::Path) {
+        let existing = match std::fs::read_to_string(path) {
+            Ok(content) => Some(content),
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => None,
+            Err(_) => return,
+        };
+        let content = existing.as_deref().unwrap_or_default();
+        // Validate against the actual config type as well as TOML syntax before
+        // changing anything. This includes invalid legacy/telemetry fields.
+        if existing.is_some() && toml::from_str::<Self>(content).is_err() {
+            return;
+        }
+        let Ok(mut doc) = content.parse::<toml_edit::DocumentMut>() else {
+            return;
+        };
+        let Ok(original_values) = toml::from_str::<toml::Value>(content) else {
+            return;
+        };
+        for (name, serialized) in [
+            ("ui", toml::Value::try_from(&self.ui)),
+            ("widgets", toml::Value::try_from(&self.widgets)),
+            ("dashboard", toml::Value::try_from(&self.dashboard)),
+        ] {
+            let Ok(toml::Value::Table(values)) = serialized else {
+                return;
+            };
+            let item = doc
+                .entry(name)
+                .or_insert(toml_edit::Item::Table(toml_edit::Table::new()));
+            let Some(table) = item.as_table_like_mut() else {
+                return;
+            };
+            // Preserve unrelated keys. Optional ordinary UI fields may be
+            // deliberately cleared by the app; remove just those known fields.
+            if name == "ui" {
+                for key in ["time_format", "transparent"] {
+                    if !values.contains_key(key) {
+                        table.remove(key);
+                    }
+                }
+            }
+            for (key, value) in values {
+                if original_values.get(name).and_then(|table| table.get(&key)) == Some(&value) {
+                    continue;
+                }
+                let Ok(text) = toml::to_string(&toml::Value::Table(
+                    [(key.clone(), value)].into_iter().collect(),
+                )) else {
+                    return;
+                };
+                let Ok(mut entry_doc) = text.parse::<toml_edit::DocumentMut>() else {
+                    return;
+                };
+                let Some(value) = entry_doc.remove(&key) else {
+                    return;
+                };
+                table.insert(&key, value);
+            }
+        }
+        // Legacy and telemetry keys are intentionally untouched: only load-time
+        // migration updates them, after explicit on-disk consent.
+        let _ = write_config_atomically(path, existing.as_deref(), &doc.to_string());
+    }
+}
+
+// Same-directory exclusive temporary file, then commit only if the source is
+// still the observed text. Don't replace symlinks, directories, malformed or
+// newly changed files. Failed writes/renames leave the original untouched.
+fn write_config_atomically(path: &std::path::Path, original: Option<&str>, updated: &str) -> bool {
+    use std::io::Write;
+    if original == Some(updated) {
+        return true;
+    }
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(std::path::Path::new("."));
+    let metadata = match std::fs::symlink_metadata(path) {
+        Ok(metadata) if metadata.file_type().is_file() && original.is_some() => Some(metadata),
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound && original.is_none() => None,
+        _ => return false,
+    };
+    if std::fs::create_dir_all(parent).is_err() {
+        return false;
+    }
+    let temp = parent.join(format!(".orbit-config-{}.tmp", uuid::Uuid::new_v4()));
+    let result = (|| -> std::io::Result<()> {
+        let mut file = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&temp)?;
+        if let Some(metadata) = metadata {
+            file.set_permissions(metadata.permissions())?;
+        } else {
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                file.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+            }
+        }
+        file.write_all(updated.as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        let unchanged = match std::fs::read_to_string(path) {
+            Ok(value) => original == Some(value.as_str()),
+            Err(err) => err.kind() == std::io::ErrorKind::NotFound && original.is_none(),
+        };
+        if !unchanged {
+            return Err(std::io::Error::other("config changed"));
+        }
+        // Recheck file type to avoid replacing user-managed symlinks.
+        if let Ok(metadata) = std::fs::symlink_metadata(path) {
+            if !metadata.file_type().is_file() {
+                return Err(std::io::Error::other("not a regular config file"));
+            }
+        }
+        std::fs::rename(&temp, path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(&temp);
+    }
+    result.is_ok()
 }
 
 pub fn config_path() -> String {
@@ -1022,6 +1130,190 @@ pub fn clean_orphaned_extensions() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct TelemetryFixture {
+        dir: std::path::PathBuf,
+        path: std::path::PathBuf,
+    }
+
+    impl TelemetryFixture {
+        fn new(content: Option<&str>) -> Self {
+            let dir =
+                std::env::temp_dir().join(format!("orbit-telemetry-test-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&dir).unwrap();
+            let path = dir.join("config.toml");
+            if let Some(content) = content {
+                std::fs::write(&path, content).unwrap();
+            }
+            Self { dir, path }
+        }
+        fn read(&self) -> String {
+            std::fs::read_to_string(&self.path).unwrap()
+        }
+        fn load(&self) -> Config {
+            Config::load_from_path(&self.path)
+        }
+        fn save(&self, cfg: &Config) {
+            cfg.save_to_path(&self.path);
+        }
+    }
+
+    impl Drop for TelemetryFixture {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.dir);
+        }
+    }
+
+    #[test]
+    fn telemetry_file_missing_is_off_without_materializing_identifier() {
+        let f = TelemetryFixture::new(None);
+        let cfg = f.load();
+        assert!(!cfg.telemetry.enabled);
+        assert!(cfg.telemetry.installation_id.is_none());
+        assert!(!f.path.exists());
+        assert!(!crate::telemetry::dispatch(&cfg, |_| panic!(
+            "unexpected POST"
+        )));
+        f.save(&cfg);
+        let doc: toml::Value = toml::from_str(&f.read()).unwrap();
+        assert!(doc.get("machine_id").is_none());
+        assert!(doc.get("telemetry").is_none());
+    }
+
+    #[test]
+    fn telemetry_file_migration_preserves_other_fields_and_comments() {
+        let original = r#"# important note
+machine_id = "00000000-0000-4000-8000-000000000001"
+custom_key = "keep"
+
+[ui]
+fps = 42 # user setting
+new_unknown = "retain here"
+
+[extra]
+flag = true # unrelated
+"#;
+        let f = TelemetryFixture::new(Some(original));
+        let cfg = f.load();
+        assert!(!crate::telemetry::dispatch(&cfg, |_| panic!(
+            "legacy must not send"
+        )));
+        let edited = f.read();
+        assert!(edited.contains("# important note"));
+        assert!(edited.contains("fps = 42 # user setting"));
+        assert!(edited.contains(r#"new_unknown = "retain here""#));
+        assert!(edited.contains("flag = true # unrelated"));
+        let doc: toml::Value = toml::from_str(&edited).unwrap();
+        assert!(doc.get("machine_id").is_none());
+        assert_eq!(doc["telemetry"]["enabled"].as_bool(), Some(false));
+        assert!(doc["telemetry"].get("installation_id").is_none());
+        let mut cfg = cfg;
+        cfg.ui.fps = 51;
+        f.save(&cfg);
+        let doc: toml::Value = toml::from_str(&f.read()).unwrap();
+        assert_eq!(doc["ui"]["fps"].as_integer(), Some(51));
+        assert_eq!(doc["ui"]["new_unknown"].as_str(), Some("retain here"));
+        assert_eq!(doc["custom_key"].as_str(), Some("keep"));
+        assert_eq!(doc["extra"]["flag"].as_bool(), Some(true));
+        assert_eq!(doc["telemetry"]["enabled"].as_bool(), Some(false));
+    }
+
+    #[test]
+    fn telemetry_file_explicit_consent_persists_and_revocation_is_not_overwritten() {
+        let f = TelemetryFixture::new(Some(
+            r#"machine_id = "00000000-0000-4000-8000-000000000001"
+[telemetry]
+enabled = true # explicit opt-in
+unknown = "keep"
+"#,
+        ));
+        let cfg = f.load();
+        let id = cfg.telemetry.installation_id.clone().unwrap();
+        assert_ne!(id, "00000000-0000-4000-8000-000000000001");
+        assert!(crate::telemetry::dispatch(&cfg, |p| assert_eq!(
+            p["machine_id"],
+            id
+        )));
+        assert_eq!(
+            f.load().telemetry.installation_id.as_deref(),
+            Some(id.as_str())
+        );
+        // An ordinary settings save from an already running app must not undo
+        // a user's external edit to the consent setting.
+        let edited = f.read().replace("enabled = true", "enabled = false");
+        std::fs::write(&f.path, edited).unwrap();
+        f.save(&cfg);
+        let doc: toml::Value = toml::from_str(&f.read()).unwrap();
+        assert_eq!(doc["telemetry"]["enabled"].as_bool(), Some(false));
+        assert_eq!(doc["telemetry"]["unknown"].as_str(), Some("keep"));
+        let revoked = f.load();
+        assert!(!crate::telemetry::dispatch(&revoked, |_| panic!(
+            "unexpected POST"
+        )));
+        assert!(revoked.telemetry.installation_id.is_none());
+        assert!(!f.read().contains("installation_id"));
+        std::fs::write(
+            &f.path,
+            f.read().replace("enabled = false", "enabled = true"),
+        )
+        .unwrap();
+        let reenabled = f.load();
+        assert_ne!(
+            reenabled.telemetry.installation_id.as_deref(),
+            Some(id.as_str())
+        );
+    }
+
+    #[test]
+    fn telemetry_file_invalid_or_malformed_config_never_rewritten() {
+        for original in [
+            "[telemetry
+enabled = true
+",
+            r#"[telemetry]
+enabled = "true"
+"#,
+            "machine_id = 7
+[telemetry]
+enabled = true
+",
+            r#"[ui]
+fps = "invalid"
+[telemetry]
+enabled = true
+"#,
+        ] {
+            let f = TelemetryFixture::new(Some(original));
+            let cfg = f.load();
+            assert!(!crate::telemetry::dispatch(&cfg, |_| panic!(
+                "invalid config must not send"
+            )));
+            assert_eq!(f.read(), original);
+            f.save(&cfg);
+            assert_eq!(f.read(), original);
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn telemetry_file_symlink_migration_does_not_replace_target_or_send() {
+        let f = TelemetryFixture::new(None);
+        let real = f.dir.join("actual.toml");
+        let original = "[telemetry]
+enabled = true
+";
+        std::fs::write(&real, original).unwrap();
+        std::os::unix::fs::symlink(&real, &f.path).unwrap();
+        let cfg = f.load();
+        assert!(!crate::telemetry::dispatch(&cfg, |_| panic!(
+            "failed persistence must not send"
+        )));
+        assert!(std::fs::symlink_metadata(&f.path)
+            .unwrap()
+            .file_type()
+            .is_symlink());
+        assert_eq!(std::fs::read_to_string(real).unwrap(), original);
+    }
 
     #[test]
     fn night_hours_wrap_past_midnight() {

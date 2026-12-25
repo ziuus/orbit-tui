@@ -194,6 +194,17 @@ Explore the official registry and templates:
 - **[AGENTS.md](AGENTS.md)**: AI Agent architecture guide for modifying Orbit.
 - **[ORBIT_CONFIG_SKILL.md](ORBIT_CONFIG_SKILL.md)**: Prompt instructions for your AI to configure your dashboard.
 
+## Privacy: optional launch reporting
+
+In this source revision, launch reporting is **off by default**. Previously published binaries may still use the older, automatic reporting behavior until a new release is available. This optional reporting is separate from local CPU/GPU/process monitoring and from network-backed widgets. To explicitly opt in, add the following top-level table to your Orbit config file:
+
+```toml
+[telemetry]
+enabled = true
+```
+
+On startup with consent, Orbit generates a random installation UUID and sends the app name, app version, OS and that UUID to `https://orbit-tui.vercel.app/api/telemetry`. It is a persistent identifier, not a hardware fingerprint; server-side handling and retention have not been independently verified. Leave reporting off for ordinary use, or set `enabled = false` to stop future launch reports and remove the local reporting identifier on next startup. Older auto-generated identifiers are not reused. This does not delete previously transmitted data or change the separate network behavior of weather, RSS, extensions or other features.
+
 ## 🏗️ Architecture
 
 All telemetry is collected on a single background sampler thread (`/proc`, `/sys`, sysinfo, D-Bus) into lock-guarded snapshots. The render loop only reads snapshots and never blocks on I/O.
