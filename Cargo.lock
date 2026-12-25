@@ -2591,6 +2591,7 @@ dependencies = [
  "extism",
  "ical",
  "image",
+ "libc",
  "log",
  "nowplaying",
  "open",
