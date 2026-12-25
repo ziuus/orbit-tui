@@ -63,3 +63,6 @@ tokio = { version = "1.0", features = ["rt", "macros", "sync"] }
 [[bin]]
 name = "orbit"
 path = "src/main.rs"
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+libc = "0.2"

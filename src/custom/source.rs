@@ -163,8 +163,20 @@ fn fetch_command_with_timeout(cmd: &str, timeout: Duration) -> FetchResult {
     let args = &parts[1..];
 
     // Spawn without a shell.
-    let mut child = match std::process::Command::new(exe)
-        .args(args)
+    let mut command = std::process::Command::new(exe);
+    command.args(args);
+    fetch_spawned_command(&mut command, exe, timeout, |_| {})
+}
+
+// The observer is a no-op in production. Tests capture only their own child
+// identity so reaping assertions do not inspect other concurrent test children.
+fn fetch_spawned_command(
+    command: &mut std::process::Command,
+    exe: &str,
+    timeout: Duration,
+    on_spawn: impl FnOnce(u32),
+) -> FetchResult {
+    let mut child = match command
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -177,6 +189,7 @@ fn fetch_command_with_timeout(cmd: &str, timeout: Duration) -> FetchResult {
         }
     };
 
+    on_spawn(child.id());
     // Poll until the child finishes or we hit the timeout.
     let deadline = Instant::now() + timeout;
     loop {
@@ -318,52 +331,57 @@ mod tests {
         assert!(matches!(result, FetchResult::CommandFailed(_)));
     }
 
-    /// Child processes of this process that have exited but not been reaped.
-    fn zombie_children() -> usize {
-        let me = std::process::id().to_string();
-        let Ok(entries) = std::fs::read_dir("/proc") else {
-            return 0;
-        };
-        entries
-            .flatten()
-            .filter(|e| {
-                let Ok(pid) = e.file_name().to_string_lossy().parse::<u32>() else {
-                    return false;
-                };
-                let Ok(status) = std::fs::read_to_string(format!("/proc/{}/status", pid)) else {
-                    return false;
-                };
-                let zombie = status
-                    .lines()
-                    .any(|l| l.starts_with("State:") && l.contains('Z'));
-                let ours = status
-                    .lines()
-                    .any(|l| l.strip_prefix("PPid:").is_some_and(|v| v.trim() == me));
-                zombie && ours
-            })
-            .count()
+    // This helper is invoked only by a child test process. It uses no shell,
+    // external program, network or files, and lasts well beyond our deadline.
+    #[test]
+    #[ignore = "child fixture only"]
+    fn timeout_fixture_sleeps() {
+        std::thread::sleep(Duration::from_secs(30));
     }
 
-    /// Regression: the timeout path must reap, not just signal. `kill()` alone
-    /// left a zombie per timed-out poll, which on a day-long session is a slow
-    /// PID leak.
+    /// Regression: verify timeout and specifically the child this call spawned,
+    /// rather than global process state that includes parallel sibling tests.
     #[test]
     fn timed_out_command_is_reaped() {
-        let result = fetch_command_with_timeout("sleep 30", Duration::from_millis(200));
-        assert!(matches!(result, FetchResult::Timeout));
-
-        // Every other path reaps via try_wait(), so the steady state is zero —
-        // but sibling tests run in parallel and their children can be mid-reap,
-        // so poll instead of sampling once. An unreaped child never clears.
-        let deadline = Instant::now() + Duration::from_secs(2);
-        while zombie_children() > 0 && Instant::now() < deadline {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        assert_eq!(
-            zombie_children(),
-            0,
-            "timed-out child was killed but never reaped"
+        let exe = std::env::current_exe().expect("test binary");
+        let mut command = std::process::Command::new(&exe);
+        command.args([
+            "--exact",
+            "custom::source::tests::timeout_fixture_sleeps",
+            "--ignored",
+        ]);
+        let mut pid = None;
+        let result = fetch_spawned_command(
+            &mut command,
+            "timeout test child",
+            Duration::from_millis(500),
+            |id| pid = Some(id),
         );
+        assert_eq!(
+            result,
+            FetchResult::Timeout,
+            "fixture must not exit before deadline"
+        );
+        let pid = pid.expect("the test captured its own child PID");
+
+        // On Linux, ECHILD for this exact owned PID proves it is no longer
+        // waitable. If it leaked, waitpid may reap it here and the test fails.
+        // No process-global /proc scan or assumptions about siblings.
+        #[cfg(target_os = "linux")]
+        {
+            let mut status = 0;
+            // SAFETY: pid was obtained from the Child spawned by this test's
+            // actual timeout code. status is valid writable stack storage.
+            let waited = unsafe { libc::waitpid(pid as libc::pid_t, &mut status, libc::WNOHANG) };
+            assert_eq!(waited, -1, "the exact timed-out child remained waitable");
+            assert_eq!(
+                std::io::Error::last_os_error().raw_os_error(),
+                Some(libc::ECHILD),
+                "expected the exact child already reaped"
+            );
+        }
+        #[cfg(not(target_os = "linux"))]
+        let _ = pid; // Native timeout/exit assertion above still applies.
     }
 
     // ---- file source -----------------------------------------------------------
