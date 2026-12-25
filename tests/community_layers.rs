@@ -241,7 +241,7 @@ fn integration_corrupt_layer_resilience() {
     let non_toml = temp_dir.join("readme.md");
     fs::write(&non_toml, "# Community Layers Readme").expect("write markdown");
 
-    let discovered = discover_layers_in_dirs(&[temp_dir.clone()]);
+    let discovered = discover_layers_in_dirs(std::slice::from_ref(&temp_dir));
 
     // Only the single valid layer must be discovered
     assert_eq!(discovered.len(), 1);

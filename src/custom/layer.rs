@@ -235,7 +235,7 @@ impl CommunityLayer {
                     self.layout.len()
                 ));
             }
-            if ratios.iter().any(|&r| r == 0) {
+            if ratios.contains(&0) {
                 return Err("community layer column ratio percentage cannot be zero".to_string());
             }
         }
@@ -418,9 +418,7 @@ pub fn discover_layers_in_dirs(dirs: &[PathBuf]) -> BTreeMap<String, CommunityLa
                 layer.id = Some(key.clone());
             }
             layer.is_external = true;
-            if !map.contains_key(&key) {
-                map.insert(key, layer);
-            }
+            map.entry(key).or_insert(layer);
         }
     }
     map
@@ -599,6 +597,36 @@ mod tests {
     }
 
     #[test]
+    fn test_discover_layers_first_directory_wins_for_duplicate_ids() {
+        let temp_dir = std::env::temp_dir().join(format!(
+            "orbit_test_duplicate_layers_{}",
+            uuid::Uuid::new_v4()
+        ));
+        let first = temp_dir.join("first");
+        let second = temp_dir.join("second");
+        fs::create_dir_all(&first).expect("create first layer directory");
+        fs::create_dir_all(&second).expect("create second layer directory");
+        fs::write(
+            first.join("first.toml"),
+            "id = 'duplicate'\nname = 'first'\nlayout = [['cpu']]",
+        )
+        .expect("write first layer");
+        fs::write(
+            second.join("second.toml"),
+            "id = 'duplicate'\nname = 'second'\nlayout = [['memory']]",
+        )
+        .expect("write second layer");
+
+        let discovered = discover_layers_in_dirs(&[first, second]);
+        let _ = fs::remove_dir_all(&temp_dir);
+
+        assert_eq!(discovered.len(), 1);
+        let layer = discovered.get("duplicate").expect("discover duplicate");
+        assert_eq!(layer.name.as_deref(), Some("first"));
+        assert_eq!(layer.layout, vec![vec!["cpu"]]);
+    }
+
+    #[test]
     fn test_discover_layers_in_dirs_skips_corrupt_files() {
         let temp_dir =
             std::env::temp_dir().join(format!("orbit_test_layers_{}", uuid::Uuid::new_v4()));
@@ -630,7 +658,7 @@ mod tests {
         let not_toml = temp_dir.join("notes.txt");
         fs::write(&not_toml, "some notes").expect("write txt");
 
-        let discovered = discover_layers_in_dirs(&[temp_dir.clone()]);
+        let discovered = discover_layers_in_dirs(std::slice::from_ref(&temp_dir));
         assert_eq!(discovered.len(), 1);
         assert!(discovered.contains_key("valid"));
         assert!(discovered["valid"].is_external);

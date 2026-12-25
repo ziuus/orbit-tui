@@ -89,9 +89,7 @@ impl DashboardConfig {
     pub fn discover_external_layers(&mut self) {
         let discovered = crate::custom::layer::discover_layers();
         for (key, layer) in discovered {
-            if !self.layers.contains_key(&key) {
-                self.layers.insert(key, layer);
-            }
+            self.layers.entry(key).or_insert(layer);
         }
     }
 
