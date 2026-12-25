@@ -60,59 +60,10 @@ cargo test
 
 ## Releasing
 
-Publishing is tag-driven: `.github/workflows/release.yml` builds the linux-x64
-binary, attaches it to a GitHub release, and publishes the npm wrapper.
+Release automation is tag-driven. Read [the release-readiness gate](docs/RELEASE_READINESS.md) before preparing a version. Do not create or push a release tag until all native build and installer checks have passed and the maintainer has approved publication.
 
-```bash
-# 1. bump the version in Cargo.toml, then refresh the lockfile
-cargo build --release
-git commit -am "Release v0.3.0"
+The release workflow builds four target archives (Linux x64, macOS x64 and arm64, Windows x64). After those assets exist on the exact GitHub release, the npm job checks the tag against Cargo metadata and pins the official SHA-256 digests and byte sizes in the package. The npm package is `@ziuus/orbit`, with one `orbit` command; the unscoped crates.io name belongs to a different project. Do not publish that crate or install it by bare registry name.
 
-# 2. tag it — this is what triggers everything
-git tag v0.3.0 && git push origin main --tags
-```
-
-`node npm/sync-version.js` copies the version from `Cargo.toml` into
-`npm/package.json`, so the version lives in `Cargo.toml` only. Pass the expected
-version (`sync-version.js 0.3.0`) and it fails instead of publishing a mismatch
-— that is how the release workflow checks the tag. `npm/install.js` derives its
-download URL from that version, which is why the tag must be `v<version>`.
-
-**Order matters.** The npm package's `postinstall` downloads the binary from the
-GitHub release, so the release has to exist *before* the npm publish. Tag, let
-the `binary` job finish, then publish. Publishing first ships a package whose
-every install 404s.
-
-If you publish by hand, use the script — never a bare `npm publish`:
-
-```bash
-npm --prefix npm run release   # sync-version.js, then npm publish --access public
-```
-
-The sync cannot live in `prepack`: npm reads the manifest *before* running it, so
-a version rewritten there is packed under the old number while the tarball's own
-`package.json` carries the new one. That mismatch is what made a manual 0.2.2
-publish fail with `403 cannot publish over 0.2.1`. `prepack` is still the right
-hook for file *contents* — see below.
-
-One-time setup: add an npm automation token as the `NPM_TOKEN` repository
-secret. Without it the release still publishes the binary, and the npm job logs
-a warning and skips — which means every publish stays manual.
-
-The npm package is `@ziuus/orbit` — both `orbit` and `orbit-tui` were already
-taken, and a scope is the one namespace nobody can race us for. It ships only a
-Node shim plus `install.js`; the native binary is downloaded from the release on
-`postinstall`. Scoped packages default to restricted, so the publish needs
-`--access public`.
-
-The shim installs one command, `orbit`. A `vtui` alias was tried and reverted:
-`vtui` is already an npm package and already a pip console script, and when a
-stale copy of either shadows ours the user gets someone else's traceback and
-files the bug against us. Bin names are cheap to add and expensive to collide.
-
-`npm/package.json`'s `prepack` script copies `README.md` and `LICENSE` into
-`npm/` and rewrites the screenshot paths to raw.githubusercontent URLs, so both
-CI and a manual `npm publish` get the full package. Those two copies are
-gitignored — they are build output, not source.
+The npm workflow uses provenance and GitHub's configured trusted publishing. The checked-in digest manifest is for the current public version only; a new package must have its exact manifest generated from authenticated release metadata. Do not issue a manual npm publish with stale metadata. The workflow copies README and LICENSE into the npm package and includes the pinned manifest. Those README/LICENSE copies are build output, not source.
 
 By contributing you agree your work is licensed under the MIT License.

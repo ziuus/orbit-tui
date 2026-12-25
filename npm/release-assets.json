@@ -1,0 +1,21 @@
+{
+  "version": "0.11.17",
+  "assets": {
+    "orbit-aarch64-apple-darwin.tar.gz": {
+      "size": 8959967,
+      "sha256": "acdbaeefc936eb03fd8e3df9a6f62d0131635834fffc86d7778cbc6e0a150690"
+    },
+    "orbit-x86_64-apple-darwin.tar.gz": {
+      "size": 10037056,
+      "sha256": "08462146675b5026b8cb6ae169803795aa75e53ae991e7c1b546ec63c76fd51e"
+    },
+    "orbit-x86_64-pc-windows-msvc.tar.gz": {
+      "size": 10365167,
+      "sha256": "140ee5979f29cc3d0e5b45392e774713567a3ba032a7e1fdb7c77eb2de5e4288"
+    },
+    "orbit-x86_64-unknown-linux-gnu.tar.gz": {
+      "size": 10452936,
+      "sha256": "2611f97030415da38c17feb451fade5442315864752f8630a2991c0f93b354fc"
+    }
+  }
+}
