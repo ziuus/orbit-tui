@@ -120,7 +120,7 @@ fn ease_out(t: f32) -> f32 {
 /// Where the flap is in `[0, 1)` during the first [`FLIP_MS`] of a minute.
 fn flip_progress(now: &DateTime<Local>) -> Option<f32> {
     let ms = now.second() * 1000 + now.timestamp_subsec_millis().min(999);
-    (ms < FLIP_MS).then(|| ms as f32 / FLIP_MS as f32)
+    (ms < FLIP_MS).then_some(ms as f32 / FLIP_MS as f32)
 }
 
 struct Palette {

@@ -85,7 +85,12 @@ pub fn render_layout(f: &mut Frame, area: Rect, app: &mut App, layout: &[Vec<Str
     let cols = Layout::horizontal(col_constraints).split(main_area);
 
     if is_main_dashboard {
-        if let Some(layer) = app.config.dashboard.layers.get(&app.config.dashboard.preset) {
+        if let Some(layer) = app
+            .config
+            .dashboard
+            .layers
+            .get(&app.config.dashboard.preset)
+        {
             let motion = app.config.ui.motion_enabled;
             let night = app.night == Some(true);
             if let Some(ref scene_name) = layer.scene {
@@ -168,7 +173,12 @@ pub fn render_layout(f: &mut Frame, area: Rect, app: &mut App, layout: &[Vec<Str
     }
 
     if is_main_dashboard {
-        if let Some(layer) = app.config.dashboard.layers.get(&app.config.dashboard.preset) {
+        if let Some(layer) = app
+            .config
+            .dashboard
+            .layers
+            .get(&app.config.dashboard.preset)
+        {
             if let Some(ref visual) = layer.visual {
                 if visual.position != crate::custom::layer::LayerPosition::Background {
                     let motion = app.config.ui.motion_enabled;
