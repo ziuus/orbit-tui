@@ -62,6 +62,8 @@ npm install -g @ziuus/orbit
 cargo install --git https://github.com/ziuus/orbit-tui.git --locked --bin orbit
 ```
 
+For Overview and Monitor, use a terminal of at least 80 columns × 24 rows. Compact views prioritize essential panels; a larger terminal shows more detail. On first launch, Enter advances setup, Esc uses current settings, and q exits without completing setup. Your image rendering choice is saved and can be changed later in Settings.
+
 Prebuilt binaries are available for Linux x64, macOS x64/arm64, and Windows x64. You can also download the matching archive directly from [GitHub Releases](https://github.com/ziuus/orbit-tui/releases/latest). Other platforms may require a source build; support is not guaranteed.
 
 > **Package identity:** The unscoped `orbit-tui` crate on crates.io belongs to a different project. Orbit’s official npm package is `@ziuus/orbit`; use the Git repository above for Cargo builds. Do not use registry-only Cargo installation or Binstall for this crate name.
