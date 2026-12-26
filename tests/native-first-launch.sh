@@ -97,14 +97,15 @@ key 1 Enter
 wait_screen 'Setup Complete!'
 key Enter
 wait_absent 'Orbit First-Time Setup'
-wait_screen 'system'
+wait_screen 'terminal too small — need 80×26, have 80×24'
+echo 'KNOWN PRODUCT BLOCKER: 80x24 first launch cannot display Overview/dashboard.'
 test -s "$config"
 key '?'
 wait_screen 'orbit · help'
 key Escape
 wait_absent 'orbit · help'
 quit
-echo 'PASS 80x24: setup, dashboard, help, clean exit and terminal restoration.'
+echo 'PASS 80x24: setup, help, clean exit and terminal restoration; dashboard blocked (need 80x26).'
 start 120 36
 wait_screen 'system'
 wait_absent 'Orbit First-Time Setup'
@@ -143,3 +144,5 @@ done
 wait_absent 'orbit smoke fixture'
 quit
 echo 'PASS 120x36: workspace navigation, add/toggle task, relaunch persistence, delete fixture and terminal restoration.'
+echo 'PRODUCT GATE FAIL: 80x24 dashboard does not render; all independent journey checks above passed.'
+exit 2
