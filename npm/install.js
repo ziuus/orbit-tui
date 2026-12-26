@@ -124,14 +124,18 @@ function download(url, expected, hops = 0) {
     const binName = isWin ? 'orbit.exe' : 'orbit';
     const candidate = path.join(stage, binName);
     fs.writeFileSync(archive, bytes, { flag: 'wx', mode: 0o600 });
-    const list = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8', timeout: 30_000, maxBuffer: 65_536 });
-    const verbose = execFileSync('tar', ['-tvzf', archive], { encoding: 'utf8', timeout: 30_000, maxBuffer: 65_536 });
+    // GNU tar treats a drive-qualified path (C:...) as a remote archive.
+    // Use a fixed relative name in the private stage for GNU and BSD tar.
+    const tarOptions = { cwd: stage, timeout: 30_000 };
+    const archiveName = path.basename(archive);
+    const list = execFileSync('tar', ['-tzf', archiveName], { ...tarOptions, encoding: 'utf8', maxBuffer: 65_536 });
+    const verbose = execFileSync('tar', ['-tvzf', archiveName], { ...tarOptions, encoding: 'utf8', maxBuffer: 65_536 });
     // Exact single archive member, no paths, directories, symlinks or hardlinks.
     if (list.replace(/\r\n/g, '\n') !== binName + '\n' ||
         !verbose.startsWith('-') || verbose.trimEnd().split(/\r?\n/).length !== 1)
       throw new Error('Unexpected release archive layout (expected one regular binary)');
-    const binary = execFileSync('tar', ['-xOzf', archive, binName],
-      { timeout: 30_000, maxBuffer: MAX_BINARY });
+    const binary = execFileSync('tar', ['-xOzf', archiveName, binName],
+      { ...tarOptions, maxBuffer: MAX_BINARY });
     if (!binary.length || binary.length > MAX_BINARY) throw new Error('Invalid release binary size');
     fs.writeFileSync(candidate, binary, { flag: 'wx', mode: 0o755 });
     fs.chmodSync(candidate, 0o755);
