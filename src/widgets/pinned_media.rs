@@ -711,7 +711,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &mut crate::app::App, path: &str, 
 
         // 3. Render
         let mut rendered = false;
-        if !app.panel_states.pixel_images && !is_transitioning && !cache.is_animated {
+        if !app.config.ui.pixel_images && !is_transitioning && !cache.is_animated {
             if let (Some(picker), Some(tx), Some(img)) =
                 (&app.image_picker, &app.image_resize_tx, &cache.img)
             {

@@ -435,7 +435,7 @@ fn value(app: &App, kind: SettingType) -> Value {
         },
         S::BatteryAlertPct => format!("{}%", ui.battery_alert_pct),
         S::DiskAlertPct => format!("{}%", ui.disk_alert_pct),
-        S::ImageQuality => if app.panel_states.pixel_images {
+        S::ImageQuality => if ui.pixel_images {
             "braille"
         } else {
             "high-res"
@@ -837,7 +837,7 @@ pub fn change_setting(app: &mut App, forward: bool) {
             let opts: [u8; 4] = [80, 85, 90, 95];
             ui.disk_alert_pct = cycle(&opts, &ui.disk_alert_pct, forward);
         }
-        S::ImageQuality => app.panel_states.pixel_images = !app.panel_states.pixel_images,
+        S::ImageQuality => ui.pixel_images = !ui.pixel_images,
         S::SystemLogo => app.panel_states.force_robot_logo = !app.panel_states.force_robot_logo,
         _ => {}
     }
