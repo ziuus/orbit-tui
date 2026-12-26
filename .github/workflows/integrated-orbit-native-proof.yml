@@ -1,0 +1,141 @@
+name: Integrated Orbit native acceptance (verification only)
+
+on:
+  push:
+    branches: [verify/integrated-orbit-native-20261226]
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: acceptance ${{ matrix.target }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            binary: orbit
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            binary: orbit
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            binary: orbit
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            binary: orbit.exe
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: b40e6d5ff6b0fd0017b251aa67d4dc306ef9433a
+          persist-credentials: false
+      - name: Verify exact integration source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "b40e6d5ff6b0fd0017b251aa67d4dc306ef9433a"
+          git diff --exit-code
+          echo "Testing exact integration b40e6d5ff6b0fd0017b251aa67d4dc306ef9433a"
+      - name: Install build dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+          components: rustfmt, clippy
+      - name: Format
+        run: cargo fmt --all -- --check
+      - name: Strict Clippy
+        run: cargo clippy --all-targets --locked --target ${{ matrix.target }} -- -D warnings
+      - name: Unit and integration tests
+        run: cargo test --locked --target ${{ matrix.target }}
+      - name: Native release build
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Package exact native archive
+        shell: bash
+        run: |
+          tar -czf "orbit-${{ matrix.target }}.tar.gz" -C "target/${{ matrix.target }}/release" "${{ matrix.binary }}"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Native installer and installed shim
+        shell: bash
+        run: |
+          node npm/sync-version.js
+          node npm/tests/smoke-release.js "orbit-${{ matrix.target }}.tar.gz"
+      - name: Installer regression fixtures (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          python3 npm/tests/installer-proof.py
+          node npm/tests/manifest-proof.js
+      - name: Actual offline npm package install to interactive Linux PTY and uninstall
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v tmux >/dev/null; then
+            sudo apt-get install -y --no-install-recommends tmux
+          fi
+          fixture=$(mktemp -d)
+          trap 'rm -rf "$fixture"' EXIT
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --bounding-set=-all \
+            env -i PATH="$(dirname "$(command -v node)"):/usr/bin:/bin" LANG=C.UTF-8 TERM=xterm-256color HOME="$fixture/home" \
+            timeout 180s bash -s -- "$PWD" "$fixture" <<'ORBIT_PROOF'
+          set -euo pipefail
+          repo=$1 fixture=$2
+          mkdir -m 700 -p "$HOME" "$fixture/tmp" "$fixture/pty"
+          export TMPDIR="$fixture/tmp" NPM_CONFIG_CACHE="$fixture/npm-cache"
+          : > "$fixture/npm-user.conf"
+          : > "$fixture/npm-global.conf"
+          export NPM_CONFIG_USERCONFIG="$fixture/npm-user.conf" NPM_CONFIG_GLOBALCONFIG="$fixture/npm-global.conf"
+          export NPM_CONFIG_UPDATE_NOTIFIER=false NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
+          [[ $(id -u) -ne 0 ]]
+          [[ $(ip -o link show | cut -d: -f2 | xargs) == lo ]]
+          archive="$repo/orbit-x86_64-unknown-linux-gnu.tar.gz"
+          cp -R "$repo/npm" "$fixture/package"
+          cp "$repo/README.md" "$repo/LICENSE" "$fixture/package/"
+          node - "$fixture/package/release-assets.json" "$archive" "$fixture/package/package.json" <<'NODE'
+          const fs = require('node:fs');
+          const crypto = require('node:crypto');
+          const [manifest, archive, pkg] = process.argv.slice(2);
+          const bytes = fs.readFileSync(archive);
+          const sha256 = crypto.createHash('sha256').update(bytes).digest('hex');
+          if (sha256 !== fs.readFileSync(archive + '.sha256', 'utf8').trim()) {
+            throw new Error('Archive differs from native smoke-tested digest');
+          }
+          const version = JSON.parse(fs.readFileSync(pkg, 'utf8')).version;
+          fs.writeFileSync(manifest, JSON.stringify({
+            version, assets: {
+              'orbit-x86_64-unknown-linux-gnu.tar.gz': { size: bytes.length, sha256 }
+            }
+          }));
+          console.log('Verified exact archive digest: ' + sha256);
+          NODE
+          npm pack "$fixture/package" --offline --ignore-scripts --pack-destination "$fixture" --json > "$fixture/pack.json"
+          filename=$(node -e 'const p = require(process.argv[1]); if (p.length !== 1 || !/^ziuus-orbit-[0-9]+\.[0-9]+\.[0-9]+\.tgz$/.test(p[0].filename)) process.exit(1); console.log(p[0].filename)' "$fixture/pack.json")
+          ORBIT_TEST_PLATFORM=linux ORBIT_TEST_ARCH=x64 ORBIT_TEST_TMP="$fixture/tmp" \
+            ORBIT_TEST_TRACE="$fixture/requests" ORBIT_TEST_FIXTURE="$archive" \
+            NODE_OPTIONS="--require $repo/npm/tests/mock-https.cjs" \
+            npm install --global --prefix "$fixture/prefix" --offline --no-audit --no-fund "$fixture/$filename"
+          version=$(node -p "require('$fixture/package/package.json').version")
+          [[ "$(cat "$fixture/requests")" == "https://github.com/ziuus/orbit-tui/releases/download/v${version}/orbit-x86_64-unknown-linux-gnu.tar.gz" ]]
+          [[ -L "$fixture/prefix/bin/orbit" ]]
+          [[ "$("$fixture/prefix/bin/orbit" --version)" == "orbit $version" ]]
+          echo 'PASS actual npm pack and offline global install of the exact candidate.'
+          bash "$repo/tests/native-first-launch.sh" "$fixture/prefix/bin/orbit" "$fixture/pty"
+          npm uninstall --global --prefix "$fixture/prefix" --offline --ignore-scripts @ziuus/orbit
+          [[ ! -e "$fixture/prefix/bin/orbit" && ! -L "$fixture/prefix/bin/orbit" ]]
+          echo 'PASS actual global npm uninstall removed the command.'
+          ORBIT_PROOF
+      - name: Upload verified test artifact (not a release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: integrated-orbit-${{ matrix.target }}
+          path: |
+            orbit-${{ matrix.target }}.tar.gz
+            orbit-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 3
