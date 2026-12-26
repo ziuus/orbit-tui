@@ -1,0 +1,50 @@
+name: Orbit exact Linux artifact interactive proof
+
+on:
+  push:
+    branches: [verify/linux-first-launch-51923108822]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  first-launch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          github-token: ${{ github.token }}
+          repository: ziuus/orbit-tui
+          run-id: 51923108822
+          name: orbit-x86_64-unknown-linux-gnu
+          path: candidate
+      - name: Validate exact artifact and prepare PTY
+        shell: bash
+        run: |
+          set -euo pipefail
+          asset=candidate/orbit-x86_64-unknown-linux-gnu.tar.gz
+          expected=$(cat "$asset.sha256")
+          actual=$(sha256sum "$asset")
+          [[ "$expected" =~ ^[a-f0-9]{64}$ && "$expected" == "${actual%% *}" ]]
+          [[ "$(tar -tzf "$asset")" == orbit ]]
+          tar -xzf "$asset" -C candidate -- orbit
+          test -x candidate/orbit
+          echo "Verified post-smoke SHA-256: $expected"
+          if ! command -v tmux >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends tmux
+          fi
+      - name: First launch, keyboard workspace task and relaunch (isolated network namespace)
+        shell: bash
+        run: |
+          set -euo pipefail
+          fixture=$(mktemp -d)
+          trap 'rm -rf "$fixture"' EXIT
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TERM=xterm-256color HOME="$fixture" \
+            timeout 110s bash tests/native-first-launch.sh "$PWD/candidate/orbit" "$fixture"
