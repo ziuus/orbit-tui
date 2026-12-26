@@ -300,6 +300,8 @@ pub struct UiConfig {
     /// Clock font: standard | rounded | digital
     pub clock_font: String,
     pub pinned_media_path: String,
+    /// Prefer portable terminal block graphics over high-resolution image protocols.
+    pub pixel_images: bool,
     /// Clock style (fill): solid | dotted | hollow
     pub clock_style: String,
     pub timezones: Vec<String>,
@@ -549,6 +551,7 @@ impl Default for UiConfig {
             time_format: Some("24h".to_string()),
             clock_font: "minimal".to_string(),
             pinned_media_path: "".to_string(),
+            pixel_images: true,
             clock_style: "braille".to_string(),
             timezones: vec![
                 "UTC".to_string(),
@@ -1162,6 +1165,18 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.dir);
         }
+    }
+
+    #[test]
+    fn image_quality_defaults_to_portable_and_persists_explicit_choice() {
+        let f = TelemetryFixture::new(Some("[ui]\nfps = 42\n"));
+        let mut cfg = f.load();
+        assert!(cfg.ui.pixel_images);
+        cfg.ui.pixel_images = false;
+        f.save(&cfg);
+        let reloaded = f.load();
+        assert!(!reloaded.ui.pixel_images);
+        assert_eq!(reloaded.ui.fps, 42);
     }
 
     #[test]

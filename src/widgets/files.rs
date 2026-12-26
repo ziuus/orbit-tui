@@ -376,7 +376,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &mut crate::app::App) {
                     img_area.width = img_area.width.saturating_sub(2);
                     img_area.height = img_area.height.saturating_sub(5);
 
-                    if !app.panel_states.pixel_images && app.image_picker.is_some() {
+                    if !app.config.ui.pixel_images && app.image_picker.is_some() {
                         if let Some(picker) = &app.image_picker {
                             let path_key = snap
                                 .items
