@@ -71,7 +71,26 @@ layout = [
 ```
 
 **Built-in Widget IDs:**
-`system`, `gauges`, `cpu`, `storage`, `clock`, `media`, `visualizer`, `processes`, `status`, `weather`, `memory`, `network`, `calendar`.
+`system`, `gauges`, `cpu`, `storage`, `clock`, `media`, `visualizer`, `processes`, `status`, `weather`, `memory`, `network`, `calendar`, `matrix`.
+
+### Matrix rain without cmatrix
+
+Orbit includes its own Matrix widget; installing the external `cmatrix` program is not required. Merge these settings into the existing sections in `config.toml` (do not duplicate the section headers):
+
+```toml
+[widgets]
+matrix = true
+
+[dashboard]
+preset = "custom"
+layout = [["cpu", "memory"], ["matrix", "clock"]]
+```
+
+`layout` is the list of columns; `components` is not a dashboard configuration field. This example also uses fields and widget IDs present in the v0.11.17 source.
+
+### Partial AMD GPU telemetry
+
+On some older AMD GPUs, v0.11.17 may report `no GPU detected` when the utilisation reading is unavailable, as reported in [issue #24](https://github.com/ziuus/orbit-tui/issues/24). The current source can recognise the AMD device independently of that reading and display whichever supported metrics are available. With no utilisation reading or VRAM total, the panel can show `no utilisation telemetry` rather than a fabricated percentage. This source change is not in v0.11.17; it does not guarantee that every GPU exposes every metric.
 
 
 ## WASM Extensions (v0.10+)
