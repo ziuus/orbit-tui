@@ -1,4 +1,4 @@
-use crossterm::event::KeyCode;
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use ratatui::layout::{Alignment, Rect};
 use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
@@ -33,6 +33,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
     let block = Block::default()
         .title(" Orbit First-Time Setup ")
         .title_alignment(Alignment::Center)
+        .title_bottom(" Esc use current settings · q quit ")
         .borders(Borders::ALL)
         .border_type(BorderType::Rounded)
         .border_style(
@@ -144,13 +145,13 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
             text.push(Line::from(Span::styled(
                 format!(
                     "  [1] Braille (Default - compatible with all terminals) {}",
-                    if app.panel_states.pixel_images {
+                    if app.config.ui.pixel_images {
                         "(Selected)"
                     } else {
                         ""
                     }
                 ),
-                if app.panel_states.pixel_images {
+                if app.config.ui.pixel_images {
                     Style::default().fg(theme.green)
                 } else {
                     Style::default()
@@ -159,13 +160,13 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
             text.push(Line::from(Span::styled(
                 format!(
                     "  [2] High-Res Engine (Requires Kitty/Sixel support) {}",
-                    if !app.panel_states.pixel_images {
+                    if !app.config.ui.pixel_images {
                         "(Selected)"
                     } else {
                         ""
                     }
                 ),
-                if !app.panel_states.pixel_images {
+                if !app.config.ui.pixel_images {
                     Style::default().fg(theme.green)
                 } else {
                     Style::default()
@@ -186,13 +187,13 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
                     .add_modifier(Modifier::BOLD),
             )));
             text.push(Line::from(""));
-            text.push(Line::from("Your configuration has been saved."));
+            text.push(Line::from("Your configuration is ready to save."));
             text.push(Line::from(
                 "You can change these later by pressing 'S' or running 'orbit config'.",
             ));
             text.push(Line::from(""));
             text.push(Line::from(Span::styled(
-                "Press [Enter] to launch Orbit",
+                "Press [Enter] to save and launch Orbit",
                 Style::default().fg(theme.dim),
             )));
         }
@@ -203,7 +204,19 @@ pub fn render(f: &mut Frame, area: Rect, app: &App) {
     f.render_widget(p, inner);
 }
 
-pub fn handle_key(app: &mut App, code: KeyCode) {
+pub fn handle_key(app: &mut App, key: KeyEvent) {
+    let code = key.code;
+    if matches!(code, KeyCode::Char('q' | 'Q'))
+        || (code == KeyCode::Char('c') && key.modifiers.contains(KeyModifiers::CONTROL))
+    {
+        app.running = false;
+        return;
+    }
+    if code == KeyCode::Esc {
+        app.config.save();
+        app.show_setup_wizard = false;
+        return;
+    }
     match app.setup_wizard_step {
         0 => {
             if code == KeyCode::Enter {
@@ -217,9 +230,9 @@ pub fn handle_key(app: &mut App, code: KeyCode) {
         }
         2 => {
             if code == KeyCode::Char('1') {
-                app.panel_states.pixel_images = true;
+                app.config.ui.pixel_images = true;
             } else if code == KeyCode::Char('2') {
-                app.panel_states.pixel_images = false;
+                app.config.ui.pixel_images = false;
             } else if code == KeyCode::Enter {
                 app.setup_wizard_step = 3;
             }

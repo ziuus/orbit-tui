@@ -42,10 +42,10 @@ def archive(path, member, version=VERSION, status=0, mode='regular'):
             extra.size = 4
             tf.addfile(extra, io.BytesIO(b'safe'))
 
-def run(platform, arch, case, target=None, prior=False):
+def run(platform, arch, case, target=None, prior=False, drive_path_guard=False):
     with tempfile.TemporaryDirectory() as tmp:
         p = pathlib.Path(tmp)
-        package = p / 'package'; package.mkdir()
+        package = p / ('C: drive fixture' if drive_path_guard else 'package'); package.mkdir()
         scratch = p / 'scratch'; scratch.mkdir()
         trace = p / 'trace'
         for name in ['install.js','package.json']:
@@ -101,6 +101,8 @@ def run(platform, arch, case, target=None, prior=False):
             'ORBIT_TEST_HTTP': str(http),
             'ORBIT_TEST_LENGTH': str(len(data) + 1) if case == 'size-header' else '',
         }
+        if drive_path_guard:
+            env['ORBIT_TEST_TAR_TRACE'] = str(p / 'tar-trace')
         result = subprocess.run(['node','--require',str(ROOT/'mock-https.cjs'),str(package/'install.js')],
                                 env=env, text=True, capture_output=True, timeout=15)
         calls = trace.read_text().splitlines() if trace.exists() else []
@@ -114,6 +116,8 @@ def run(platform, arch, case, target=None, prior=False):
             assert result.returncode == 0 and dest.exists(), result.stderr
             assert b'printf "orbit ' in dest.read_bytes()
             assert 'installed — run' in result.stderr
+            if drive_path_guard:
+                assert (p / 'tar-trace').read_text().splitlines() == ['-tzf', '-tvzf', '-xOzf']
         else:
             assert result.returncode == 1 and 'installed — run' not in result.stderr, result.stderr
             if prior:
@@ -124,10 +128,11 @@ def run(platform, arch, case, target=None, prior=False):
 
 for platform, arch, target in TARGETS:
     run(platform, arch, 'good', target)
+run('win32','x64','good',TARGETS[3][2],drive_path_guard=True)
 run('linux','arm64','unsupported')
 run('win32','arm64','unsupported')
 for case in ['not-found','malformed','wrong-layout','traversal','symlink','hardlink','multiple',
              'bad-version','nonzero','bad-digest','size-header','missing-pin','wrong-pin-version']:
     for prior in [False, True]:
         run('linux','x64',case,TARGETS[0][2],prior)
-print('32 local fixture checks passed (including no prior binary and preserving prior binary).')
+print('33 local fixture checks passed (including no prior binary and preserving prior binary).')

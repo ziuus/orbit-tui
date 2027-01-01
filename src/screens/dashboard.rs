@@ -9,7 +9,9 @@ use crate::monitors::{cpu, disk, gpu, memory, network, processes, system_info};
 use crate::screens::{panel, panel_full, too_small};
 use crate::widgets::{calendar, clock, gauge, matrix, media, meter, music_viz, status};
 
-const MIN: (u16, u16) = (80, 24);
+// The page receives the terminal minus the title and status rows.
+// Its compact renderers fit 22 content rows within an 80×24 terminal.
+const MIN: (u16, u16) = (80, 22);
 
 /// Data-driven dashboard layout: reads `dashboard.layout` from config,
 /// supporting user-defined column assignments, panel reordering, and custom widgets.

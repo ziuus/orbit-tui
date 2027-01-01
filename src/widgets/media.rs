@@ -361,7 +361,7 @@ pub fn render(f: &mut Frame, area: Rect, app: &mut crate::app::App) {
         let img_area = Rect::new(area.x, area.y + top, art_w, h);
 
         let mut rendered_img = false;
-        if !app.panel_states.pixel_images && app.image_picker.is_some() {
+        if !app.config.ui.pixel_images && app.image_picker.is_some() {
             if let (Some(picker), Some(img)) = (&app.image_picker, &art_img) {
                 let path_key = track.art_url.clone();
                 let protocol = app

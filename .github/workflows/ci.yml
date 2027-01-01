@@ -17,6 +17,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - name: Install system deps (Ubuntu)
         if: runner.os == 'Linux'
@@ -39,3 +41,17 @@ jobs:
 
       - name: Test
         run: cargo test --locked
+
+      - name: Keyboard first launch and workspace persistence (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v tmux >/dev/null; then
+            sudo apt-get install -y --no-install-recommends tmux
+          fi
+          fixture=$(mktemp -d)
+          trap 'rm -rf "$fixture"' EXIT
+          sudo unshare --net -- setpriv --reuid "$(id -u)" --regid "$(id -g)" --init-groups --no-new-privs --bounding-set=-all \
+            env -i PATH=/usr/bin:/bin LANG=C.UTF-8 TERM=xterm-256color HOME="$fixture" \
+            timeout 120s bash tests/native-first-launch.sh "$PWD/target/release/orbit" "$fixture"

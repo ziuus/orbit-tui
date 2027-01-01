@@ -331,7 +331,6 @@ pub struct PanelStates {
     pub files_selected: usize,
     pub files_scroll: usize,
     pub files_show_hidden: bool,
-    pub pixel_images: bool,
     pub force_robot_logo: bool,
     pub files_rename_input_active: bool,
     pub files_rename_input: String,
@@ -379,7 +378,6 @@ impl Default for PanelStates {
             files_selected: 0,
             files_scroll: 0,
             files_show_hidden: false,
-            pixel_images: true,
             force_robot_logo: false,
             files_rename_input_active: false,
             files_rename_input: String::new(),
@@ -1263,7 +1261,7 @@ impl App {
         }
 
         if self.show_setup_wizard {
-            crate::screens::setup_wizard::handle_key(self, key.code);
+            crate::screens::setup_wizard::handle_key(self, key);
             return;
         }
 
@@ -1577,8 +1575,9 @@ impl App {
                 self.toast(format!("motion · {}", status));
             }
             KeyCode::Char('I') => {
-                self.panel_states.pixel_images = !self.panel_states.pixel_images;
-                let status = if self.panel_states.pixel_images {
+                self.config.ui.pixel_images = !self.config.ui.pixel_images;
+                self.config.save();
+                let status = if self.config.ui.pixel_images {
                     "Pixelated (Half-block)"
                 } else {
                     "Clear (High-res Protocol)"

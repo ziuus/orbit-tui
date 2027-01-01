@@ -5,7 +5,9 @@ use crate::app::{App, PanelId};
 use crate::monitors::{cpu, disk, gpu, memory, network, processes, system_info};
 use crate::screens::{hit, panel, too_small, Hit};
 
-const MIN: (u16, u16) = (80, 24);
+// The page receives the terminal minus the title and status rows.
+// Its compact renderers fit 22 content rows within an 80×24 terminal.
+const MIN: (u16, u16) = (80, 22);
 
 /// Monitor layouts, cycled from the Esc menu (ui.monitor_layout).
 pub const LAYOUTS: [&str; 5] = ["classic", "processes", "side", "graphs", "split"];
